@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import VTFKit
 
 struct ContentView: View {
     @EnvironmentObject var model: AppModel
@@ -7,11 +8,9 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            sidebar
-                .frame(minWidth: 240)
+            sidebar.frame(minWidth: 250)
         } detail: {
-            detail
-                .frame(minWidth: 420, minHeight: 360)
+            detail.frame(minWidth: 440, minHeight: 380)
         }
         .toolbar { toolbarContent }
         .overlay(dropOverlay)
@@ -19,19 +18,14 @@ struct ContentView: View {
         .safeAreaInset(edge: .bottom) {
             HStack {
                 Text(model.statusMessage)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
                 if !model.items.isEmpty {
                     Text("\(model.items.count) item(s)")
-                        .font(.callout)
-                        .foregroundStyle(.tertiary)
+                        .font(.callout).foregroundStyle(.tertiary)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(.bar)
+            .padding(.horizontal, 12).padding(.vertical, 6).background(.bar)
         }
     }
 
@@ -41,29 +35,20 @@ struct ContentView: View {
                 HStack(spacing: 8) {
                     thumbnail(for: item)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(item.name)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        if let info = item.info {
-                            Text("\(info.width)×\(info.height) · \(info.format)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else if item.errorText != nil {
-                            Text("Failed")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                        } else {
-                            Text("Loading…")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+                        Text(item.name).lineLimit(1).truncationMode(.middle)
+                        Text(subtitle(for: item))
+                            .font(.caption)
+                            .foregroundStyle(item.errorText != nil ? .red : .secondary)
                     }
                     Spacer()
                 }
                 .tag(item.id)
                 .contextMenu {
-                    Button("Export PNG…") { model.exportPNG(item) }
-                        .disabled(!item.isLoaded)
+                    if item.kind == .image {
+                        Button("Export VTF…") { model.exportVTF(item) }.disabled(!item.isReady)
+                    } else {
+                        Button("Export Image…") { model.exportImage(item) }.disabled(!item.isReady)
+                    }
                     Button("Remove") { model.remove(item.id) }
                 }
             }
@@ -71,11 +56,21 @@ struct ContentView: View {
         .overlay {
             if model.items.isEmpty {
                 ContentUnavailableViewCompat(
-                    title: "No textures",
-                    systemImage: "photo.on.rectangle.angled",
-                    description: "Drop .vtf files or a folder here."
+                    title: "Nothing loaded",
+                    systemImage: "square.and.arrow.down.on.square",
+                    description: "Drop .vtf, .vmt or image files here."
                 )
             }
+        }
+    }
+
+    private func subtitle(for item: VTFItem) -> String {
+        if item.errorText != nil { return "Failed" }
+        guard let meta = item.meta else { return "Loading…" }
+        switch item.kind {
+        case .texture: return "\(meta.width)×\(meta.height) · \(meta.format)"
+        case .image: return "Image · \(meta.width)×\(meta.height)"
+        case .material: return item.material?.shader ?? "Material"
         }
     }
 
@@ -83,16 +78,22 @@ struct ContentView: View {
     private func thumbnail(for item: VTFItem) -> some View {
         if let image = item.image {
             Image(nsImage: image)
-                .resizable()
-                .interpolation(.none)
-                .aspectRatio(contentMode: .fit)
+                .resizable().interpolation(.none).aspectRatio(contentMode: .fit)
                 .frame(width: 32, height: 32)
                 .background(CheckerboardView())
                 .clipShape(RoundedRectangle(cornerRadius: 4))
         } else {
-            RoundedRectangle(cornerRadius: 4)
-                .fill(.quaternary)
+            RoundedRectangle(cornerRadius: 4).fill(.quaternary)
                 .frame(width: 32, height: 32)
+                .overlay(Image(systemName: icon(for: item.kind)).foregroundStyle(.secondary))
+        }
+    }
+
+    private func icon(for kind: ItemKind) -> String {
+        switch kind {
+        case .texture: return "photo"
+        case .image: return "photo.badge.plus"
+        case .material: return "doc.plaintext"
         }
     }
 
@@ -100,13 +101,22 @@ struct ContentView: View {
     private var detail: some View {
         if let item = model.selectedItem {
             VStack(spacing: 0) {
-                previewArea(for: item)
+                ZStack(alignment: .topLeading) {
+                    previewArea(for: item)
+                    if item.kind == .texture && item.hasMultiple {
+                        navOverlay(for: item).padding(14)
+                    }
+                }
+                if item.kind == .material {
+                    Divider()
+                    materialFields(for: item).frame(height: 150)
+                }
                 Divider()
-                metadataBar(for: item)
+                bottomBar(for: item)
             }
         } else {
             ContentUnavailableViewCompat(
-                title: "Select a texture",
+                title: "Select an item",
                 systemImage: "photo",
                 description: "Pick a file from the list to preview it."
             )
@@ -116,98 +126,143 @@ struct ContentView: View {
     @ViewBuilder
     private func previewArea(for item: VTFItem) -> some View {
         Group {
-            if let image = item.image, let info = item.info {
-                ZoomableImageView(
-                    image: image,
-                    pixelSize: CGSize(width: info.width, height: info.height)
-                )
-                .id(item.id)
+            if let image = item.image, let meta = item.meta, meta.width > 0 {
+                ZoomableImageView(image: image,
+                                  pixelSize: CGSize(width: meta.width, height: meta.height))
+                    .id("\(item.id)-\(item.currentFrame)-\(item.currentFace)")
             } else if let error = item.errorText {
-                ZStack {
-                    CheckerboardView()
-                    VStack(spacing: 10) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .font(.largeTitle)
-                            .foregroundStyle(.orange)
-                        Text(error)
-                            .multilineTextAlignment(.center)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 40)
-                    }
-                }
+                messageView(systemImage: "exclamationmark.triangle", tint: .orange, text: error)
+            } else if item.kind == .material {
+                messageView(systemImage: "doc.plaintext", tint: .secondary,
+                            text: "No texture found for this material.\nShowing its fields below.")
             } else {
-                ZStack {
-                    CheckerboardView()
-                    ProgressView()
-                }
+                ZStack { CheckerboardView(); ProgressView() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
-    private func metadataBar(for item: VTFItem) -> some View {
-        HStack(alignment: .center, spacing: 16) {
-            if let info = item.info {
-                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 2) {
-                    GridRow {
-                        metaLabel("Size"); Text("\(info.width) × \(info.height)")
-                        metaLabel("Format"); Text(info.format)
-                    }
-                    GridRow {
-                        metaLabel("Version"); Text(info.version)
-                        metaLabel("Mipmaps"); Text("\(info.mipmaps)")
-                    }
-                    GridRow {
-                        metaLabel("Frames"); Text("\(info.frames)")
-                        metaLabel("Cubemap"); Text(info.isCubemap ? "Yes" : "No")
-                    }
-                }
-                .font(.callout)
-            } else {
-                Text(item.name).font(.callout).foregroundStyle(.secondary)
+    private func messageView(systemImage: String, tint: Color, text: String) -> some View {
+        ZStack {
+            CheckerboardView()
+            VStack(spacing: 10) {
+                Image(systemName: systemImage).font(.largeTitle).foregroundStyle(tint)
+                Text(text).multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary).padding(.horizontal, 40)
             }
-            Spacer()
-            Button {
-                model.exportPNG(item)
-            } label: {
-                Label("Export PNG…", systemImage: "square.and.arrow.down")
-            }
-            .controlSize(.large)
-            .disabled(!item.isLoaded)
         }
-        .padding(12)
     }
 
-    private func metaLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .gridColumnAlignment(.trailing)
+    private func navOverlay(for item: VTFItem) -> some View {
+        HStack(spacing: 8) {
+            if item.frameCount > 1 {
+                stepper(label: "Frame \(item.currentFrame + 1)/\(item.frameCount)",
+                        back: { model.step(frame: -1) }, fwd: { model.step(frame: 1) })
+            }
+            if item.faceCount > 1 {
+                stepper(label: "Face \(item.currentFace + 1)/\(item.faceCount)",
+                        back: { model.step(face: -1) }, fwd: { model.step(face: 1) })
+            }
+        }
+        .buttonStyle(.borderless)
+    }
+
+    private func stepper(label: String, back: @escaping () -> Void, fwd: @escaping () -> Void) -> some View {
+        HStack(spacing: 6) {
+            Button(action: back) { Image(systemName: "chevron.left") }
+            Text(label).font(.callout.monospacedDigit())
+            Button(action: fwd) { Image(systemName: "chevron.right") }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.quaternary))
+    }
+
+    private func materialFields(for item: VTFItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 3) {
+                if let shader = item.material?.shader {
+                    Text(shader).font(.headline)
+                }
+                ForEach(Array((item.material?.fields ?? []).enumerated()), id: \.offset) { _, field in
+                    HStack(alignment: .top, spacing: 8) {
+                        Text(field.key)
+                            .font(.callout.monospaced())
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, CGFloat(field.depth) * 14)
+                        Text(field.value).font(.callout.monospaced())
+                        Spacer()
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+    }
+
+    @ViewBuilder
+    private func bottomBar(for item: VTFItem) -> some View {
+        HStack(spacing: 14) {
+            if let meta = item.meta {
+                VStack(alignment: .leading, spacing: 1) {
+                    if meta.width > 0 {
+                        Text("\(meta.width) × \(meta.height) · \(meta.format)").font(.callout)
+                    } else {
+                        Text(meta.format).font(.callout)
+                    }
+                    Text(item.resolvedTextureName ?? meta.detail)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if item.kind == .image {
+                Picker("", selection: $model.vtfFormat) {
+                    ForEach(VTFEncoder.supportedFormats, id: \.self) { f in
+                        Text(f.name).tag(f)
+                    }
+                }
+                .labelsHidden().frame(width: 130)
+                Toggle("Mipmaps", isOn: $model.vtfMipmaps).toggleStyle(.checkbox)
+                Button { model.exportVTF(item) } label: {
+                    Label("Export VTF…", systemImage: "square.and.arrow.down")
+                }
+                .controlSize(.large).disabled(!item.isReady)
+            } else {
+                if item.kind == .texture && item.hasMultiple {
+                    Button { model.exportAllFrames(item) } label: {
+                        Label("Export All", systemImage: "square.and.arrow.down.on.square")
+                    }
+                    .disabled(!item.isReady)
+                }
+                Button { model.exportImage(item) } label: {
+                    Label("Export \(model.imageFormat.displayName)…", systemImage: "square.and.arrow.down")
+                }
+                .controlSize(.large).disabled(!item.isReady)
+            }
+        }
+        .padding(12)
     }
 
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         ToolbarItemGroup {
-            Button {
-                model.showOpenFilesPanel()
-            } label: {
+            Button { model.showOpenFilesPanel() } label: {
                 Label("Open Files", systemImage: "doc.badge.plus")
             }
-            Button {
-                model.showOpenFolderPanel()
-            } label: {
+            Button { model.showOpenFolderPanel() } label: {
                 Label("Open Folder", systemImage: "folder.badge.plus")
             }
-            Button {
-                model.exportAll()
-            } label: {
+            Picker("Format", selection: $model.imageFormat) {
+                ForEach(ImageExportFormat.allCases, id: \.self) { f in
+                    Text(f.displayName).tag(f)
+                }
+            }
+            .help("Image export format")
+            Button { model.exportAll() } label: {
                 Label("Export All", systemImage: "square.and.arrow.down.on.square")
             }
-            .disabled(!model.items.contains { $0.isLoaded })
-            Button {
-                model.clear()
-            } label: {
+            .disabled(!model.items.contains { $0.isReady && $0.kind != .image })
+            Button { model.clear() } label: {
                 Label("Clear", systemImage: "trash")
             }
             .disabled(model.items.isEmpty)
@@ -229,9 +284,7 @@ struct ContentView: View {
             handled = true
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url else { return }
-                DispatchQueue.main.async {
-                    model.add(urls: [url])
-                }
+                DispatchQueue.main.async { model.add(urls: [url]) }
             }
         }
         return handled
@@ -258,11 +311,9 @@ struct ZoomableImageView: View {
 
             ZStack {
                 CheckerboardView()
-
                 ScrollView([.horizontal, .vertical]) {
                     Image(nsImage: image)
-                        .resizable()
-                        .interpolation(.none)
+                        .resizable().interpolation(.none)
                         .frame(width: dispW, height: dispH)
                         .frame(minWidth: geo.size.width, minHeight: geo.size.height)
                 }
@@ -271,7 +322,6 @@ struct ZoomableImageView: View {
                         .updating($pinch) { value, state, _ in state = value }
                         .onEnded { value in scale = clamp(base * value) }
                 )
-
                 controls(fit: fit, current: base)
             }
             .onAppear { if scale == 0 { scale = fit } }
@@ -297,27 +347,20 @@ struct ZoomableImageView: View {
             HStack {
                 Spacer()
                 HStack(spacing: 4) {
-                    Button { scale = clamp(current / 1.25) } label: {
-                        Image(systemName: "minus")
-                    }
+                    Button { scale = clamp(current / 1.25) } label: { Image(systemName: "minus") }
                     Text("\(Int((current * 100).rounded()))%")
-                        .font(.callout.monospacedDigit())
-                        .frame(minWidth: 50)
-                    Button { scale = clamp(current * 1.25) } label: {
-                        Image(systemName: "plus")
-                    }
+                        .font(.callout.monospacedDigit()).frame(minWidth: 50)
+                    Button { scale = clamp(current * 1.25) } label: { Image(systemName: "plus") }
                     Divider().frame(height: 16)
                     Button("Fit") { scale = fit }
                     Button("1:1") { scale = 1 }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 10).padding(.vertical, 6)
                 .background(.regularMaterial, in: Capsule())
                 .overlay(Capsule().strokeBorder(.quaternary))
             }
         }
-        .padding(14)
-        .buttonStyle(.borderless)
+        .padding(14).buttonStyle(.borderless)
     }
 }
 
@@ -330,8 +373,7 @@ struct CheckerboardView: View {
             for row in 0..<rows {
                 for col in 0..<cols {
                     let isDark = (row + col) % 2 == 0
-                    let rect = CGRect(x: CGFloat(col) * square,
-                                      y: CGFloat(row) * square,
+                    let rect = CGRect(x: CGFloat(col) * square, y: CGFloat(row) * square,
                                       width: square, height: square)
                     context.fill(Path(rect),
                                  with: .color(isDark ? Color(white: 0.82) : Color(white: 0.92)))
@@ -347,16 +389,11 @@ struct ContentUnavailableViewCompat: View {
     let description: String
     var body: some View {
         VStack(spacing: 10) {
-            Image(systemName: systemImage)
-                .font(.system(size: 42))
-                .foregroundStyle(.tertiary)
+            Image(systemName: systemImage).font(.system(size: 42)).foregroundStyle(.tertiary)
             Text(title).font(.title3).foregroundStyle(.secondary)
-            Text(description)
-                .font(.callout)
-                .foregroundStyle(.tertiary)
+            Text(description).font(.callout).foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity).padding()
     }
 }

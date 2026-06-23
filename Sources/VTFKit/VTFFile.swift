@@ -112,17 +112,18 @@ public struct VTFFile {
         }
     }
 
-    public func decode(frame: Int = 0) throws -> RGBAImage {
+    public func decode(frame: Int = 0, face: Int = 0) throws -> RGBAImage {
         guard width > 0, height > 0 else {
             throw VTFError.decodeFailed("zero-sized image")
         }
         let targetFrame = min(max(frame, 0), frameCount - 1)
-        let offset = mip0Offset(frame: targetFrame)
+        let targetFace = min(max(face, 0), faceCount - 1)
+        let offset = mip0Offset(frame: targetFrame, face: targetFace)
         let raw = try decodeImage(at: offset, width: width, height: height)
         return RGBAImage(width: width, height: height, pixels: raw)
     }
 
-    private func mip0Offset(frame: Int) -> Int {
+    private func mip0Offset(frame: Int, face: Int) -> Int {
         var skip = 0
         if mipmapCount > 1 {
             for m in stride(from: mipmapCount - 1, through: 1, by: -1) {
@@ -134,8 +135,8 @@ public struct VTFFile {
         }
         let mip0Size = format.imageSize(width: width, height: height)
         let slices = max(1, depth)
-        let perFrame = mip0Size * faceCount * slices
-        return highResDataOffset + skip + frame * perFrame
+        let imageIndex = (frame * faceCount + face) * slices
+        return highResDataOffset + skip + imageIndex * mip0Size
     }
 
     private func decodeImage(at offset: Int, width: Int, height: Int) throws -> [UInt8] {

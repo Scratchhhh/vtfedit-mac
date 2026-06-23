@@ -1,4 +1,6 @@
 import XCTest
+import CoreGraphics
+import ImageIO
 @testable import VTFKit
 
 final class VTFKitTests: XCTestCase {
@@ -159,5 +161,115 @@ final class VTFKitTests: XCTestCase {
         let attrs = try FileManager.default.attributesOfItem(atPath: url.path)
         let size = (attrs[.size] as? Int) ?? 0
         XCTAssertGreaterThan(size, 0)
+    }
+
+    func testEncodeUncompressedRoundTrip() throws {
+        var px = [UInt8](repeating: 0, count: 2 * 2 * 4)
+        px[0] = 10; px[1] = 20; px[2] = 30; px[3] = 255
+        px[4] = 200; px[5] = 150; px[6] = 100; px[7] = 128
+        let image = RGBAImage(width: 2, height: 2, pixels: px)
+        let data = try VTFEncoder.encode(image, options: .init(format: .bgra8888, generateMipmaps: false))
+
+        let vtf = try VTFFile(data: data)
+        XCTAssertEqual(vtf.width, 2)
+        XCTAssertEqual(vtf.height, 2)
+        XCTAssertEqual(vtf.format, .bgra8888)
+
+        let out = try vtf.decode()
+        XCTAssertEqual(Array(out.pixels[0..<8]), [10, 20, 30, 255, 200, 150, 100, 128])
+    }
+
+    func testEncodeDXT5FlatBlockRoundTrip() throws {
+        let count = 8 * 8
+        var px = [UInt8](repeating: 0, count: count * 4)
+        for i in 0..<count {
+            px[i * 4 + 0] = 200
+            px[i * 4 + 1] = 100
+            px[i * 4 + 2] = 50
+            px[i * 4 + 3] = 128
+        }
+        let image = RGBAImage(width: 8, height: 8, pixels: px)
+        let data = try VTFEncoder.encode(image, options: .init(format: .dxt5, generateMipmaps: true))
+
+        let vtf = try VTFFile(data: data)
+        XCTAssertEqual(vtf.format, .dxt5)
+        XCTAssertGreaterThan(vtf.mipmapCount, 1)
+
+        let out = try vtf.decode()
+        XCTAssertEqual(out.width, 8)
+        XCTAssertEqual(out.height, 8)
+        XCTAssertEqual(Int(out.pixels[3]), 128)
+        XCTAssertEqual(Double(out.pixels[0]), 200, accuracy: 8)
+        XCTAssertEqual(Double(out.pixels[1]), 100, accuracy: 8)
+        XCTAssertEqual(Double(out.pixels[2]), 50, accuracy: 8)
+    }
+
+    func testExportFormats() throws {
+        var px = [UInt8](repeating: 0, count: 4 * 4 * 4)
+        for i in 0..<(4 * 4) {
+            px[i * 4 + 0] = 255; px[i * 4 + 3] = 255
+        }
+        let image = RGBAImage(width: 4, height: 4, pixels: px)
+        for format in ImageExportFormat.allCases {
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("vtfkit-\(UUID().uuidString).\(format.fileExtension)")
+            try image.write(to: url, as: format)
+            defer { try? FileManager.default.removeItem(at: url) }
+            let size = (try FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int) ?? 0
+            XCTAssertGreaterThan(size, 0, "\(format) export was empty")
+        }
+    }
+
+    private func loadPNG(_ url: URL) -> RGBAImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        let w = cg.width, h = cg.height
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        buf.withUnsafeMutableBytes { raw in
+            let ctx = CGContext(data: raw.baseAddress, width: w, height: h,
+                                bitsPerComponent: 8, bytesPerRow: w * 4, space: cs,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            ctx?.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
+        return RGBAImage(width: w, height: h, pixels: buf)
+    }
+
+    func testEncodeRealSampleRoundTripIfPresent() throws {
+        let dir = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Samples")
+        let png = dir.appendingPathComponent("deflatecat.png")
+        guard FileManager.default.fileExists(atPath: png.path),
+              let img = loadPNG(png) else {
+            throw XCTSkip("sample PNG not present")
+        }
+        let data = try VTFEncoder.encode(img, options: .init(format: .dxt5, generateMipmaps: true))
+        let vtf = try VTFFile(data: data)
+        XCTAssertEqual(vtf.width, img.width)
+        XCTAssertEqual(vtf.format, .dxt5)
+        let out = try vtf.decode()
+        XCTAssertEqual(out.width, img.width)
+        XCTAssertEqual(out.height, img.height)
+        try out.write(to: dir.appendingPathComponent("deflatecat_roundtrip.png"), as: .png)
+    }
+
+    func testParsesVMT() throws {
+        let text = """
+        "VertexLitGeneric"
+        {
+            "$basetexture" "models/weapons/foo"
+            "$bumpmap" "models/weapons/foo_normal"
+            "Proxies"
+            {
+                "AnimatedTexture" { "animatedtexturevar" "$basetexture" }
+            }
+        }
+        """
+        let m = try VMTMaterial(text: text)
+        XCTAssertEqual(m.shader, "VertexLitGeneric")
+        XCTAssertEqual(m.baseTexture, "models/weapons/foo")
+        XCTAssertEqual(m.value(for: "$BumpMap"), "models/weapons/foo_normal")
+        XCTAssertGreaterThanOrEqual(m.fields.count, 3)
     }
 }

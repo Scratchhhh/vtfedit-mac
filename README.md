@@ -4,7 +4,7 @@
 
 # VTFEdit for Mac
 
-### Open, preview and export Valve Texture Format (`.vtf`) textures to PNG — natively on macOS.
+### Open, preview, convert and create Valve Texture Format (`.vtf`) textures — natively on macOS.
 
 [![Platform](https://img.shields.io/badge/platform-macOS%2013%2B-black?logo=apple)](https://www.apple.com/macos/)
 [![Swift](https://img.shields.io/badge/Swift-5.9-orange?logo=swift&logoColor=white)](https://swift.org)
@@ -18,7 +18,7 @@
 
 `.vtf` is the texture format used by Valve's Source engine — CS:GO / CS2 skins, TF2, Garry's Mod, L4D and friends. Every decent VTF tool is **Windows-only**, so Mac users get stuck booting a VM or fighting Wine just to look at a texture.
 
-**VTFEdit for Mac fixes that.** Drag your skins in, see them instantly, and export clean PNGs — one file or a whole folder at a time. No Wine, no VM, no command line required.
+**VTFEdit for Mac fixes that.** Drag your textures in and see them instantly. Export to PNG, TGA, TIFF or JPEG — one file or a whole folder at a time — or go the other way and turn any image into a game-ready `.vtf` with DXT compression and mipmaps. No Wine, no VM, no command line required.
 
 <div align="center">
 
@@ -30,11 +30,14 @@
 ## ✨ Features
 
 - 🖼️ **Instant preview** — open a `.vtf` and see the texture immediately, with a transparency checkerboard so alpha is obvious.
+- 🔁 **Both directions** — decode `.vtf` → image, *and* encode any image → `.vtf` with DXT1/DXT5 compression, uncompressed output and automatic mipmaps.
+- 🎞️ **Frames & cubemaps** — step through animated frames and cubemap faces, and export them all at once.
+- 🧱 **VMT materials** — open a `.vmt`, read its fields, and preview the `$basetexture` it points to.
 - 🔍 **Zoom & pan** — pinch on the trackpad or use the on-screen controls (`−` / `+` / **Fit** / **1:1**) to inspect every pixel.
-- 📦 **Batch export** — drop in a whole folder and convert every texture to PNG in one click.
-- 🖱️ **Drag & drop** — files, multiple files, or entire folders. Or use the Finder "Open With" menu.
+- 📦 **Batch export** — drop in a whole folder and convert everything in one click.
+- 🎨 **Multiple output formats** — PNG, TGA, TIFF and JPEG.
 - 🧩 **Broad format coverage** — DXT1/3/5 plus all the common uncompressed layouts, across VTF versions 7.1 → 7.6.
-- 🪶 **Zero dependencies** — a pure-Swift VTF decoder. No VTFLib, no DevIL, no native libraries to install.
+- 🪶 **Zero dependencies** — a pure-Swift VTF codec. No VTFLib, no DevIL, no native libraries to install.
 - 🍎 **Truly native** — SwiftUI app, universal on Apple Silicon and Intel, tiny footprint.
 
 ## 📥 Install
@@ -69,19 +72,20 @@ open dist/VTFEdit.app
 
 | Action | How |
 | --- | --- |
-| Open file(s) | Toolbar **Open Files**, `⌘O`, or drag a `.vtf` onto the window |
-| Open a folder | Toolbar **Open Folder**, `⇧⌘O` (scans recursively for `.vtf`) |
-| Export one texture | Select it → **Export PNG…**, or right-click → Export |
-| Export everything | Toolbar **Export All**, or `⇧⌘E` → pick a destination folder |
+| Open file(s) | Toolbar **Open Files**, `⌘O`, or drag files onto the window |
+| Open a folder | Toolbar **Open Folder**, `⇧⌘O` (scans recursively) |
+| Pick output format | Format menu in the toolbar — **PNG / TGA / TIFF / JPEG** |
+| Export a texture | Select it → **Export…**, or right-click → Export |
+| Export everything | Toolbar **Export All** → pick a destination folder |
+| Convert image → VTF | Open a `.png`/`.jpg`/… → choose **DXT5 / DXT1 / uncompressed** + mipmaps → **Export VTF…** |
+| Browse frames/faces | Use the **Frame** / **Face** controls over the preview; **Export All** writes every one |
 | Zoom | Pinch on the trackpad, or the `−` / `+` / **Fit** / **1:1** controls |
-| Inspect | The info bar shows size, format, version, mipmaps, frames and cubemap flag |
 
-Exported files keep the original name with a `.png` extension (`de_dust_skin.vtf` → `de_dust_skin.png`).
+`.vtf`, `.vmt` and image files (`.png .jpg .tiff .bmp .gif`) are all accepted, and exports keep the original base name.
 
 ## 🧬 Supported formats
 
-**Input:** `.vtf` (Valve Texture Format), versions **7.1 – 7.6**, including the 7.3+ resource directory.
-**Output:** `.png` (32-bit RGBA, straight alpha).
+**Read** — `.vtf` (versions **7.1 – 7.6**, including the 7.3+ resource directory) and `.vmt` materials:
 
 | Compressed | Uncompressed |
 | --- | --- |
@@ -93,23 +97,29 @@ Exported files keep the original name with a `.png` extension (`de_dust_skin.vtf
 | | UV88 · BGRA4444 · BGRA5551 · BGRX5551 |
 | | RGBA16161616 / RGBA16161616F (HDR) |
 
-For animated textures and cubemaps, the first frame / face is exported.
+**Write to image** — PNG · TGA · TIFF · JPEG.
+**Write to VTF** — DXT1 · DXT5 · BGRA8888 · RGBA8888, with a generated mipmap chain and low-res thumbnail.
 
 ## 🛠️ How it works
 
 VTFEdit for Mac is split into two pieces:
 
-- **`VTFKit`** — a dependency-free Swift library that parses the VTF header, walks the mipmap/frame/face layout, and decodes the pixel data (including hand-rolled BC1/BC2/BC3 block decompression) into straight RGBA8. It renders to `CGImage` and writes PNG via `ImageIO`.
-- **`VTFEditMac`** — the SwiftUI front-end: file management, preview, zoom and export.
+- **`VTFKit`** — a dependency-free Swift codec. It parses the VTF header, walks the mipmap/frame/face layout and decodes the pixel data (hand-rolled BC1/BC2/BC3 block decompression) into RGBA8; encodes RGBA8 back into VTF (BC1/BC3 compression, mipmaps, thumbnail); writes PNG/TGA/TIFF/JPEG; and parses `.vmt` materials.
+- **`VTFEditMac`** — the SwiftUI front-end: file management, preview, zoom, frame/face navigation and export.
 
 Because `VTFKit` has no platform UI dependencies, it's also reusable on its own.
 
 ```swift
 import VTFKit
 
+// Decode a texture to an image
 let vtf = try VTFFile(data: Data(contentsOf: url))
-let image = try vtf.decode()        // RGBAImage
-try image.writePNG(to: outputURL)
+let image = try vtf.decode()
+try image.write(to: pngURL, as: .png)
+
+// Encode an image back into a VTF
+let data = try VTFEncoder.encode(image, options: .init(format: .dxt5, generateMipmaps: true))
+try data.write(to: vtfURL)
 ```
 
 ## 🧑‍💻 Development
@@ -121,15 +131,6 @@ swift test       # run the VTFKit decoder tests
 ```
 
 The test suite validates the parser and each decoder against synthetic fixtures; drop a real `.vtf` into `Samples/` and the integration test will exercise the full pipeline on it.
-
-## 🗺️ Roadmap
-
-- [ ] PNG → VTF encoding (create / re-import textures)
-- [ ] VMT material preview
-- [ ] Per-frame / per-face navigation for animated textures and cubemaps
-- [ ] Export presets (TGA, naming templates)
-
-Ideas and PRs welcome.
 
 ## 🤝 Contributing
 
