@@ -7,26 +7,32 @@ struct ContentView: View {
     @State private var dropTargeted = false
 
     var body: some View {
-        NavigationSplitView {
-            sidebar.frame(minWidth: 250)
-        } detail: {
-            detail.frame(minWidth: 440, minHeight: 380)
-        }
-        .toolbar { toolbarContent }
-        .overlay(dropOverlay)
-        .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
-        .safeAreaInset(edge: .bottom) {
-            HStack {
-                Text(model.statusMessage)
-                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
-                if !model.items.isEmpty {
-                    Text("\(model.items.count) item(s)")
-                        .font(.callout).foregroundStyle(.tertiary)
-                }
+        VStack(spacing: 0) {
+            NavigationSplitView {
+                sidebar.frame(minWidth: 250)
+            } detail: {
+                detail.frame(minWidth: 440, minHeight: 380)
             }
-            .padding(.horizontal, 12).padding(.vertical, 6).background(.bar)
+            .toolbar { toolbarContent }
+            .overlay(dropOverlay)
+            .onDrop(of: [.fileURL], isTargeted: $dropTargeted, perform: handleDrop)
+
+            Divider()
+            statusBar
         }
+    }
+
+    private var statusBar: some View {
+        HStack {
+            Text(model.statusMessage)
+                .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            Spacer()
+            if !model.items.isEmpty {
+                Text("\(model.items.count) item(s)")
+                    .font(.callout).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6).background(.bar)
     }
 
     private var sidebar: some View {
