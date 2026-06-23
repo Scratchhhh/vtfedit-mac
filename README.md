@@ -37,9 +37,24 @@
 - 🪶 **Zero dependencies** — a pure-Swift VTF decoder. No VTFLib, no DevIL, no native libraries to install.
 - 🍎 **Truly native** — SwiftUI app, universal on Apple Silicon and Intel, tiny footprint.
 
-## 📥 Download & install
+## 📥 Install
 
-> **Build from source** (recommended) — it's a single command and takes a few seconds.
+### One command — no Xcode required
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Scratchhhh/vtfedit-mac/main/install.sh | bash
+```
+
+Downloads the latest release, installs **VTFEdit.app** into your Applications folder, clears the Gatekeeper quarantine, and launches it. Requires **macOS 13 Ventura** or newer (Apple Silicon & Intel).
+
+### Manual download
+
+Grab `VTFEdit-macOS.zip` from the [latest release](https://github.com/Scratchhhh/vtfedit-mac/releases/latest), unzip it, and drag **VTFEdit.app** to Applications. On first launch, right-click the app → **Open** (the build is ad-hoc signed, not notarized).
+
+<details>
+<summary>Build from source</summary>
+
+Requires Xcode 15+ (or the Command Line Tools) on macOS 13+.
 
 ```bash
 git clone https://github.com/Scratchhhh/vtfedit-mac.git
@@ -47,13 +62,6 @@ cd vtfedit-mac
 ./scripts/build_app.sh
 open dist/VTFEdit.app
 ```
-
-You'll need **Xcode 15+** (or the Command Line Tools) on **macOS 13 Ventura or newer**. To keep the app around, drag `dist/VTFEdit.app` into your `/Applications` folder.
-
-<details>
-<summary>Running it the first time (Gatekeeper)</summary>
-
-The build is signed ad-hoc, so the first launch may need a right-click → **Open** to get past Gatekeeper. After that it opens normally.
 
 </details>
 
@@ -116,7 +124,7 @@ The test suite validates the parser and each decoder against synthetic fixtures;
 
 ## 🗺️ Roadmap
 
-- [ ] PNG → VTF encoding (create / re-import skins)
+- [ ] PNG → VTF encoding (create / re-import textures)
 - [ ] VMT material preview
 - [ ] Per-frame / per-face navigation for animated textures and cubemaps
 - [ ] Export presets (TGA, naming templates)
