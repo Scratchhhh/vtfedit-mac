@@ -1,0 +1,14 @@
+# Swift Package Manager / build output
+.build/
+.swiftpm/
+DerivedData/
+dist/
+
+# Generated icon (built from Resources/AppIcon.png or .svg)
+Resources/AppIcon.icns
+
+# Local sample textures used for manual testing
+Samples/
+
+# macOS
+.DS_Store
